@@ -1,0 +1,69 @@
+Table,Column,Data Type,Description
+DimSecurity,Security Key,Text,"Primary key. Equals the upper-case Symbol, except where one ticker covers two securities (e.g. 'T (AT&T)', 'CASH (BALANCE)'). Unique even case-insensitively."
+DimSecurity,Symbol,Text,"Symbol as reported (ticker, fund code or 'CUSIP' + CUSIP)."
+DimSecurity,CUSIP,Text,CUSIP for bonds/GICs whose Symbol starts with 'CUSIP'; blank otherwise.
+DimSecurity,Security Name,Text,Security name from the most recent report (whitespace cleaned).
+DimSecurity,Asset Class,Text,"Asset class from the most recent report (Stock, Bond, ETF, Mutual Fund, Alternative, Liquid Alt, Cash, GIC, Preferred Shares, Derivative, OM)."
+DimSecurity,Sector,Text,Sector from the most recent report.
+DimSecurity,Risk Rating,Text,"Standardised risk rating from the most recent report: Low, Low-Medium, Medium, Medium-High, High, Not Rated."
+DimSecurity,Risk Rating Sort,Whole number,"1 (Low) .. 5 (High), 6 = Not Rated. Use as 'Sort by column' for Risk Rating."
+DimSecurity,ACPI Risk Score,Whole number,Numeric ACPI risk score (10-90) from the most recent report. Blank = not scored (source value 0).
+DimSecurity,Liquidity,Text,"Liquidity terms as reported (e.g. '1 Day', '90 Days', 'At Maturity', 'Illiquid')."
+DimSecurity,Liquidity Days,Whole number,Liquidity in days where the source gave a number; blank otherwise.
+DimSecurity,Qualified Investment,Text,Yes/No from the most recent report that has the column (not in Jan 2026).
+DimSecurity,Gated,Text,Yes/No from the most recent report that has the column (not in Jan-Feb 2026).
+DimSecurity,Classification As Of,Date,Report Date of the report the classification was taken from (latest report holding the security).
+DimSecurity,First Report Date,Date,First report in which the security is held.
+DimSecurity,Last Report Date,Date,Last report in which the security is held.
+DimSecurity,Reports Held,Whole number,Number of monthly reports in which the security appears.
+DimSecurity,Held In Latest Report,Text,Yes if held in the most recent report.
+DimSecurity,Review Flag,Text,Yes if the classification needs a human check (see Review Note).
+DimSecurity,Review Note,Text,Why the row is flagged (ticker collision / likely misclassification / name error).
+FactHoldings,Report Date,Date,Month-end of the report month (from the file name 'MM.YYYY IFM Report.xlsx').
+FactHoldings,Report Period,Text,Report month as YYYY-MM.
+FactHoldings,Fund Short Name,Text,Foreign key to DimFund.
+FactHoldings,Security Key,Text,Foreign key to DimSecurity.
+FactHoldings,Symbol,Text,Symbol as reported.
+FactHoldings,Reported Security Name,Text,Security name as reported that month (may contain source errors - prefer DimSecurity[Security Name]).
+FactHoldings,Currency,Text,Holding currency (CAD/USD).
+FactHoldings,Quantity,Decimal,Units / par held.
+FactHoldings,Market Price,Decimal,Market price. Bonds/GICs are per $100 par (Jun 2026 corrected from per $1).
+FactHoldings,Market Value CAD,Decimal,Market value in CAD as reported.
+FactHoldings,Weight,Decimal,Weight of the holding in the fund (fraction; 0.05 = 5%). Sums to 1 per fund per month.
+FactHoldings,Reported Asset Class,Text,Asset class as reported that month.
+FactHoldings,Reported Sector,Text,Sector as reported that month.
+FactHoldings,Reported Risk Rating,Text,Standardised risk rating as reported that month.
+FactHoldings,Reported Risk Rating Sort,Whole number,Sort key for Reported Risk Rating.
+FactHoldings,Reported Risk Rating Original,Text,"Risk rating label exactly as in the source (e.g. 'Moderate-High', '0')."
+FactHoldings,Reported ACPI Risk Score,Whole number,ACPI risk score as reported that month; blank = not scored.
+FactHoldings,Qualified Investment,Text,Yes/No as reported that month (blank in Jan 2026).
+FactHoldings,Gated,Text,Yes/No as reported that month (blank in Jan-Feb 2026).
+FactHoldings,Source File,Text,Workbook the row came from.
+FactHoldings,Source Row,Whole number,Row number in that workbook's 'IFM Data' sheet.
+DimFund,Fund Short Name,Text,Primary key. Fund's tab name in the report.
+DimFund,Fund Name,Text,Official fund name from the Summary sheet.
+DimFund,Fund Code,Text,Fund code(s) from the Summary sheet.
+DimFund,Source Fund Names,Text,Every spelling of the fund seen in the IFM Data sheets.
+DimFund,First Report Date,Date,First report with holdings for the fund.
+DimFund,Last Report Date,Date,Last report with holdings for the fund.
+DimFund,Active In Latest Report,Text,Yes if the fund has holdings in the most recent report.
+DimRiskRating,Risk Rating,Text,Standardised risk rating (primary key).
+DimRiskRating,Risk Rating Sort,Whole number,"Sort order (1 = Low ... 5 = High, 6 = Not Rated)."
+DimRiskRating,Source Labels,Text,Source labels mapped to this rating (Jan-Jun 2026 used 'Moderate' wording).
+DimRiskRating,Typical ACPI Risk Score,Whole number,Most common ACPI score for this rating (individual securities can differ).
+DimRiskRating,Securities (Current),Whole number,Number of securities in DimSecurity with this rating.
+DimReportPeriod,Report Date,Date,Month-end of the report month (primary key).
+DimReportPeriod,Report Period,Text,YYYY-MM.
+DimReportPeriod,Report Month,Text,"Display label, e.g. 'Oct 2026' (sort by Report Date)."
+DimReportPeriod,Source File,Text,Workbook processed.
+DimReportPeriod,IFM Data Sheet Hidden,Text,Whether the IFM Data sheet was hidden in that workbook.
+DimReportPeriod,Holding Rows,Whole number,Holding rows loaded from that workbook.
+DataQualityLog,Issue ID,Whole number,Sequential id.
+DataQualityLog,Needs Review,Text,Yes = someone should check / fix this in the source; No = handled automatically or informational.
+DataQualityLog,Category,Text,Type of issue / cleaning step.
+DataQualityLog,Report Period,Text,Month affected (blank = all months).
+DataQualityLog,Fund,Text,"Fund affected, if specific."
+DataQualityLog,Security Key,Text,"Security affected, if specific."
+DataQualityLog,Description,Text,What was found in the source.
+DataQualityLog,Action Taken,Text,What the build did about it.
+DataQualityLog,Rows Affected,Whole number,"Number of holding rows affected, where countable."
