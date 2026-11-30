@@ -5,21 +5,25 @@ Build IFM_Symbol_Master.xlsx: one sheet, one row per symbol, from the hidden
 
 Columns: Symbol | Risk Score | Risk Rating | Sector | Asset Class | Investigate | Investigate Reason
 
-- Each symbol takes its values from the most recent report that holds it.
-- Risk Score  = "ACPI Risk" (numeric). 0 in the source means "not scored" -> blank.
+- Each symbol takes its values from the most recent report that holds it (no averaging). Older
+  reports are only used for symbols that are not in a newer one, so a security a fund bought
+  in an earlier month can still be classified.
+- Risk Score  = "ACPI Risk" exactly as reported (0 = not scored in the source).
 - Risk Rating = "Risk Rating" on one scale: Low, Low-Medium, Medium, Medium-High, High
                 (Jan-Jun 2026 "Moderate" labels mapped to "Medium"); 0 in the source -> "Not Rated".
-- Investigate = Yes when the classification looks wrong or incomplete (see REASONS below).
+- Investigate = Yes when the classification looks wrong or incomplete (KNOWN_ISSUES and the
+  rules in main()).
 - Symbols are unique case-insensitively (Power BI treats "Cash" and "CASH" as the same value).
 
 Usage: python3 scripts/build_symbol_master.py [--src zip-or-folder] [--out IFM_Symbol_Master.xlsx]
 Requires: openpyxl
 """
 import argparse
+import calendar
 import io
 import re
 import zipfile
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
 
 import openpyxl
@@ -70,10 +74,8 @@ def main():
     ap.add_argument("--out", type=Path, default=root / "IFM_Symbol_Master.xlsx")
     a = ap.parse_args()
 
-    latest = {}  # SYMBOL (upper) -> (period, [rows in that period])
-    periods = set()
+    history = defaultdict(list)  # SYMBOL (upper) -> [(period, record), ...] in report order
     for period, blob in sorted(workbooks(a.src)):
-        periods.add(period)
         ws = openpyxl.load_workbook(io.BytesIO(blob), data_only=True)["IFM Data"]
         rows = ws.iter_rows(values_only=True)
         hdr = {}
@@ -85,50 +87,52 @@ def main():
             sym = clean(r[hdr["symbol"]])
             if not sym:
                 continue
-            key = sym.upper()
             rec = {k: r[i] for k, i in hdr.items()}
-            if key not in latest or latest[key][0] < period:
-                latest[key] = (period, [rec])
-            elif latest[key][0] == period:
-                latest[key][1].append(rec)
-    last_period = max(periods)
+            history[sym.upper()].append((period, {
+                "Risk Score": int(rec["score"]) if isinstance(rec["score"], (int, float)) else 0,
+                "Risk Rating": RATING.get(clean(rec["rating"]).upper(), "Not Rated") if rec["rating"] is not None else "Not Rated",
+                "Sector": clean(rec["sector"]),
+                "Asset Class": clean(rec["asset"]),
+            }))
 
-    def mode(vals):
-        vals = [v for v in vals if v is not None]
-        return Counter(vals).most_common(1)[0][0] if vals else None
+    def label(period):
+        return f"{calendar.month_abbr[period[1]]} {period[0]}"
+
+    # Asset classes the source scores at all. Bond, Cash, GIC and Derivative never get an ACPI score,
+    # so a 0 score is only a gap for the other classes.
+    scored_classes = {rec["Asset Class"] for h in history.values() for _, rec in h if rec["Risk Score"]}
 
     out = []
-    for key in sorted(latest):
-        period, recs = latest[key]
-        score = mode([x["score"] for x in recs])
-        score = int(score) if isinstance(score, (int, float)) and score != 0 else None
-        rating = mode([RATING.get(clean(x["rating"]).upper(), "Not Rated") if x["rating"] is not None else "Not Rated" for x in recs])
-        out.append({"Symbol": key, "Risk Score": score, "Risk Rating": rating,
-                    "Sector": mode([clean(x["sector"]) for x in recs]),
-                    "Asset Class": mode([clean(x["asset"]) for x in recs]),
-                    "_held": period == last_period})
+    for key in sorted(history):
+        h = history[key]
+        last = max(p for p, _ in h)
+        latest_recs = [rec for p, rec in h if p == last]
+        o = {"Symbol": key, **latest_recs[0]}          # values from the most recent report holding the symbol
+        when = label(last)
 
-    # Asset classes where most currently-held symbols have a Risk Score; a blank score is a gap there.
-    by_class = defaultdict(list)
-    for o in out:
-        if o["_held"]:
-            by_class[o["Asset Class"]].append(o["Risk Score"] is not None)
-    scored_classes = {c for c, v in by_class.items() if sum(v) / len(v) >= 0.5}
-
-    for o in out:
         reasons = []
-        if o["Symbol"] in KNOWN_ISSUES:
-            reasons.append(KNOWN_ISSUES[o["Symbol"]])
-        if o["_held"]:
-            no_score, no_rating = o["Risk Score"] is None, o["Risk Rating"] == "Not Rated"
-            if no_score and no_rating:
-                reasons.append("Currently held but has no Risk Rating and no Risk Score.")
-            elif no_rating:
-                reasons.append("Has a Risk Score but no Risk Rating.")
-            elif no_score and o["Asset Class"] in scored_classes:
-                reasons.append(f"Has a Risk Rating but no Risk Score (most other {o['Asset Class']} holdings are scored).")
+        if key in KNOWN_ISSUES:
+            reasons.append(KNOWN_ISSUES[key])
+        if any(rec != latest_recs[0] for rec in latest_recs):
+            reasons.append(f"Funds report different classifications for this symbol in {when}.")
+        no_score, no_rating = o["Risk Score"] == 0, o["Risk Rating"] == "Not Rated"
+        if no_score and no_rating:
+            reasons.append(f"No Risk Rating and no Risk Score in its most recent report ({when}).")
+        elif no_rating:
+            reasons.append(f"Has a Risk Score but no Risk Rating in its most recent report ({when}).")
+        elif no_score and o["Asset Class"] in scored_classes:
+            reasons.append(f"Has a Risk Rating but no Risk Score in its most recent report ({when}).")
+        if no_rating:
+            prev = [(p, rec["Risk Rating"]) for p, rec in h if rec["Risk Rating"] != "Not Rated"]
+            if prev:
+                reasons.append(f"Was rated {prev[-1][1]} in {label(prev[-1][0])}.")
+        if no_score:
+            prev = [(p, rec["Risk Score"]) for p, rec in h if rec["Risk Score"]]
+            if prev:
+                reasons.append(f"Had Risk Score {prev[-1][1]} in {label(prev[-1][0])}.")
         o["Investigate"] = "Yes" if reasons else "No"
         o["Investigate Reason"] = " ".join(reasons) or None
+        out.append(o)
 
     cols = ["Symbol", "Risk Score", "Risk Rating", "Sector", "Asset Class", "Investigate", "Investigate Reason"]
     wb = openpyxl.Workbook()
@@ -148,7 +152,7 @@ def main():
 
     n_inv = sum(o["Investigate"] == "Yes" for o in out)
     print(f"{len(out)} symbols, {n_inv} to investigate -> {a.out}")
-    print("Asset classes treated as normally scored:", sorted(scored_classes))
+    print("Asset classes the source scores:", sorted(scored_classes))
 
 
 if __name__ == "__main__":
