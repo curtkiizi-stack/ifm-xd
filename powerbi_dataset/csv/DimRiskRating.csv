@@ -1,7 +1,0 @@
-Risk Rating,Risk Rating Sort,Source Labels,Typical ACPI Risk Score,Securities (Current)
-Low,1,Low,10,100
-Low-Medium,2,"Low-Medium, Moderate-Low",30,63
-Medium,3,"Medium, Moderate",50,154
-Medium-High,4,"Medium-High, Medium-high, Moderate-High",70,334
-High,5,High,90,112
-Not Rated,6,"0, (blank)",,201
